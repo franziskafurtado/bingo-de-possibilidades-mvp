@@ -17,4 +17,5 @@ RUN npm install --omit=dev --no-audit --no-fund
 COPY --from=builder /app/server/dist ./server/dist
 COPY --from=builder /app/web/dist ./web/dist
 EXPOSE 3000
+USER node
 CMD ["node", "server/dist/index.js"]
