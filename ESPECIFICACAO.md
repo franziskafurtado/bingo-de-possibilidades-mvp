@@ -1,37 +1,34 @@
 # Especificação funcional — Bingo de Possibilidades
 
-**Versão:** MVP 0.1.0  
+**Versão:** 2
+
 **Público:** amigos participando de uma sala pela internet.  
 **Plataforma:** site responsivo/PWA instalável, sem contas. O multiplayer exige internet.
 
-## Decisões aprovadas
+## Regras da sala e da rodada
 
-| Tema | Regra |
-|---|---|
-| Quem adiciona frases? | Qualquer participante, antes da preparação. |
-| Quem inicia? | Qualquer participante inicia a preparação; a partida só começa quando TODOS os jogadores da rodada confirmarem estar prontos. |
-| Quantos jogadores? | Sem limite fixo por sala (sujeito à capacidade da hospedagem). |
-| Verificação do BINGO | O jogador marca os próprios acontecimentos; o servidor exige oito quadrados marcados, sem verificar acontecimentos reais. |
-| Próxima partida | Após cada BINGO, o primeiro participante a acionar "Nova rodada" escolhe manter ou limpar as possibilidades. |
-| Reconexão | O mesmo navegador recupera identificação e cartela usando um token local. |
-| Publicação | Acesso pela internet a um site compartilhado entre amigos. |
+- A sala usa um código aleatório, como `MANGA-ABC123`. O limite padrão é de 10 salas ativas e o prazo padrão de inatividade é de 48 horas. Ambos são configuráveis.
+- No lobby, qualquer participante pode adicionar frases ou importar um CSV. Apenas o autor pode excluir suas frases.
+- Somente o criador escolhe o tamanho da cartela, prepara e inicia a partida. O servidor confere a identidade autenticada em cada ação. O tamanho é compartilhado, fica fixo durante a rodada e pode ser alterado no lobby seguinte.
+- A cartela padrão tem 8 possibilidades (3 linhas × 3 colunas). A opção maior tem 14 (5 linhas × 3 colunas). O centro é livre nos dois formatos.
+- Para preparar, a sala precisa ter ao menos o total de frases exigido pela cartela. Com a quantidade exata, o servidor monta as cartelas automaticamente. Com mais frases, cada jogador escolhe exatamente o total exigido, sem repetição.
+- A preparação congela a lista da rodada. Participantes que entram depois aguardam a próxima. A partida só começa quando todos da rodada têm cartela e confirmam que estão prontos.
+- Durante a preparação, outra pessoa pode retirar daquela rodada um participante ainda não confirmado e offline pelo tempo de tolerância (60 segundos por padrão).
+- A cartela é embaralhada por jogador. Para validar BINGO, o servidor exige que todas as possibilidades estejam preenchidas e marcadas. O primeiro BINGO válido encerra a rodada.
+- O placar mostra as marcas sobre o total, sem contar o centro livre. Marcações e desmarcações são publicadas pelo Socket.IO. Cada jogador recebe apenas a própria cartela.
+- Após a vitória, qualquer participante pode decidir se a próxima rodada mantém ou limpa as frases.
 
-## Complementos definidos para o MVP
+## Importação em lote
 
-- A sala tem nome de fruta e código aleatório, por exemplo `MANGA-ABC123`.
-- No máximo 10 salas simultâneas por padrão, ajustável por variável de ambiente; salas inativas podem expirar depois de 48 horas.
-- Um apelido pode se repetir; o sistema utiliza identificadores individuais.
-- Um jogador que chega após o início da preparação aguarda a próxima rodada.
-- Ao iniciar a preparação, a lista de jogadores da rodada é congelada. Ela não muda durante o jogo.
-- Oito possibilidades são o mínimo para preparar o jogo; as frases são ordenadas da mais recente para a mais antiga.
-- Se houver exatamente oito possibilidades, a cartela é preenchida automaticamente; com mais de oito, cada jogador escolhe oito.
-- A ordem dos quadrados é embaralhada individualmente por jogador.
-- O quadrado central é livre e contém a palavra BINGO.
-- Quem escreveu uma possibilidade pode excluí-la durante o lobby.
-- Se um participante estiver offline há pelo menos 60 segundos e ainda não tiver confirmado a cartela, outra pessoa pode tirá-lo *daquela rodada*, sem apagar sua sessão ou histórico.
-- O servidor impede vitórias simultâneas e aceita apenas o primeiro BINGO que satisfizer oito marcações.
-- Após a vitória, aparece um modal para todos, seguido da tela da sala para decidir a próxima rodada.
-- As interfaces usam cores pastel, cantos arredondados e layout adaptável a dispositivos móveis.
+O servidor aceita CSV UTF-8 de até 64 KiB, com uma coluna e cabeçalho opcional `frase` ou `possibilidade`. Aceita BOM, registros entre aspas, aspas duplicadas e quebras de linha dentro de aspas. Registros vazios são ignorados. Frases têm até 90 caracteres após normalização. Duplicatas existentes e internas ao arquivo são ignoradas pela comparação Unicode NFC, sem diferença de caixa ou espaçamento. Um CSV inválido cancela o lote. Respostas informam o registro inválido quando aplicável ou os totais importado e ignorado.
+
+## Acesso em mais de um dispositivo
+
+Uma sessão autenticada pode gerar um código de recuperação aleatório de 256 bits, vinculado a um perfil e à sua sala. O segredo expira em cinco minutos, substitui qualquer código anterior do perfil e é consumido uma única vez sob bloqueio da sala no PostgreSQL. O resgate concede outra credencial para o mesmo jogador, preservando cartela, marcações e permissões. Os dispositivos permanecem conectados e recebem o estado atualizado pelo Socket.IO. O banco armazena hashes. Códigos, tokens e hashes ficam fora dos estados difundidos e dos convites.
+
+## Compatibilidade
+
+Salas anteriores preservam credenciais, frases, cartelas e rodada. Sem os campos novos, o primeiro jogador é interpretado como criador e o tamanho como 8. A mesma tabela JSONB atende as duas versões sem migração.
 
 ## Estados da sala
 
@@ -44,15 +41,14 @@
 
 ## Testes de aceitação prioritários
 
-1. Não permitir preparar a rodada com menos de oito frases.
-2. Permitir cartela automática com oito frases e seleção manual de oito entre nove ou mais.
-3. Impedir início enquanto pelo menos uma pessoa da rodada não estiver pronta.
-4. Garantir que a pessoa que entrou depois da preparação não bloqueie o início.
-5. Impedir BINGO com menos de oito casas marcadas.
-6. Definir um único vencedor se duas pessoas tentarem anunciar ao mesmo tempo.
-7. Recuperar uma cartela após atualizar a página sem modificar as marcações.
-8. Impedir retirada de jogador online ou já confirmado como pronto.
-9. Manter ou limpar as frases na transição para a rodada seguinte.
+1. Importar texto acentuado e ignorar duplicatas. Rejeitar um lote inválido sem inserir frases.
+2. Impedir alteração de tamanho, preparação ou início por quem não é anfitrião.
+3. Exigir o mínimo e a seleção correspondentes ao tamanho. Garantir centro livre, permitir mudar o tamanho entre rodadas e validar BINGO com todas as marcas.
+4. Exigir prontidão de todos os participantes da rodada.
+5. Recuperar o mesmo jogador com credenciais distintas. Rejeitar segredo expirado, substituído ou reutilizado.
+6. Atualizar a contagem ao marcar e desmarcar, preservando a privacidade das cartelas e dos segredos.
+7. Usar os padrões corretos quando uma sala anterior é carregada.
+8. Impedir a retirada de jogador online ou pronto e manter ou limpar frases na próxima rodada.
 
 ## Infraestrutura e observações
 

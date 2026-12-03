@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { Pool, type PoolClient } from 'pg';
 import { Server, type Socket } from 'socket.io';
 import {
-  applyAction, findPlayer, GameError, makeToken, newPlayer, newRoom,
+  applyAction, createPairing, redeemPairing, findPlayer, GameError, makeToken, newPlayer, newRoom,
   normalizeCode, publicRoom, type Room, type RoomAction
 } from './rules.js';
 
@@ -51,6 +51,7 @@ async function mutate<T>(code: string, fn: (room: Room) => T | Promise<T>): Prom
     if (!query.rows.length) throw new GameError('Sala não encontrada ou expirada.', 404);
     const room = query.rows[0].data as Room;
     const result = await fn(room);
+    room.revision = (room.revision ?? 0) + 1;
     await client.query('UPDATE rooms SET data = $1::jsonb, updated_at = now() WHERE code = $2', [JSON.stringify(room), room.code]);
     return { room, result };
   });
@@ -91,6 +92,18 @@ app.post('/api/rooms/:code/join', async (req, res) => {
     res.json({ code: result.room.code, token: result.result.token });
   } catch (e) { sendError(res, e); }
 });
+app.post('/api/rooms/:code/pairing', async (req, res) => {
+  try {
+    const { result: pairingCode } = await mutate(req.params.code, room => createPairing(room, req.body?.token));
+    res.set('Cache-Control', 'no-store').json({ pairingCode });
+  } catch (e) { sendError(res, e); }
+});
+app.post('/api/rooms/:code/recover', async (req, res) => {
+  try {
+    const { room, result: token } = await mutate(req.params.code, room => redeemPairing(room, req.body?.pairingCode));
+    res.set('Cache-Control', 'no-store').json({ code: room.code, token });
+  } catch (e) { sendError(res, e); }
+});
 function broadcast(room: Room) {
   // Estado individual: apenas o dono recebe a própria cartela; hashes nunca são enviados.
   const sockets = io.sockets.adapter.rooms.get(room.code);
@@ -113,15 +126,15 @@ function removePresence(socket: Socket, code: string, id: string) {
   connections.delete(socket.id);
   if (!connections.size) presence.delete(key);
 }
-type Ack = (result: {ok: boolean; state?: unknown; error?: string}) => void;
-const safeAck = (ack: unknown, result: {ok: boolean; state?: unknown; error?: string}) => {
+type Ack = (result: {ok: boolean; state?: unknown; error?: string; imported?: number; duplicates?: number}) => void;
+const safeAck = (ack: unknown, result: {ok: boolean; state?: unknown; error?: string; imported?: number; duplicates?: number}) => {
   if (typeof ack === 'function') (ack as Ack)(result);
 };
 io.on('connection', socket => {
   socket.on('room:join', async (payload: any, ack: Ack) => {
     try {
       const code = normalizeCode(String(payload?.code ?? ''));
-      const { room, result: playerId } = await mutate(code, room => {
+      const { result: playerId } = await mutate(code, room => {
         const player = findPlayer(room, payload?.token);
         if (!player) throw new GameError('Sua sessão não foi encontrada. Entre novamente na sala.', 401);
         player.lastSeen = Date.now();
@@ -135,23 +148,26 @@ io.on('connection', socket => {
       }
       socket.data.roomCode = code;
       socket.data.playerId = playerId;
-      socket.join(code);
+      if (!socket.connected) return;
+      await socket.join(code);
       addPresence(socket, code, playerId);
+      const room = await getRoom(code);
       safeAck(ack, { ok: true, state: publicRoom(room, playerId, id => isOnline(code, id)) });
       broadcast(room);
     } catch (e) { safeAck(ack, { ok: false, error: e instanceof GameError ? e.message : 'Não foi possível acessar a sala.' }); }
   });
-  socket.on('room:action', async (payload: {action?: RoomAction; data?: unknown}, ack: Ack) => {
+  socket.on('room:action', async (payload: {action?: RoomAction; data?: unknown; round?: number}, ack: Ack) => {
     try {
       const code = socket.data.roomCode as string | undefined;
       const playerId = socket.data.playerId as string | undefined;
       if (!code || !playerId) throw new GameError('Conecte-se à sala para continuar.');
-      const actions: RoomAction[] = ['possibility:add','possibility:delete','round:prepare','card:choose','player:ready','round:start','card:mark','round:bingo','round:next','round:removeInactive'];
+      const actions: RoomAction[] = ['possibility:import','round:size','possibility:add','possibility:delete','round:prepare','card:choose','player:ready','round:start','card:mark','round:bingo','round:next','round:removeInactive'];
       if (!payload || !actions.includes(payload.action as RoomAction)) throw new GameError('Ação inválida.');
-      const {room} = await mutate(code, room => {
-        applyAction(room, playerId, payload.action as RoomAction, payload.data, id => isOnline(code, id), graceMs);
+      const {room, result} = await mutate(code, room => {
+        if (payload.round !== undefined && payload.round !== room.round) throw new GameError('A rodada mudou. Tente novamente.');
+        return applyAction(room, playerId, payload.action as RoomAction, payload.data, id => isOnline(code, id), graceMs);
       });
-      safeAck(ack, {ok: true});
+      safeAck(ack, {ok: true, ...result});
       broadcast(room);
     } catch (e) { safeAck(ack, {ok:false, error: e instanceof GameError ? e.message : 'Erro ao processar a ação.' }); }
   });

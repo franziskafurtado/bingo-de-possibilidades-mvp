@@ -6,7 +6,7 @@ Jogo de bingo multiplayer pela internet, sem contas, com salas por código de fr
 
 1. Copie `.env.example` para `.env`.
 2. Suba o banco: `docker compose up -d db`
-3. Instale as dependências: `npm install`
+3. Instale as dependências: `npm ci`
 4. Rode frontend e API: `npm run dev`
 5. Acesse **http://localhost:5173**. Compartilhe o link de uma sala com outro navegador ou dispositivo que tenha acesso ao servidor.
 
@@ -19,27 +19,39 @@ Se preferir subir tudo com Docker, execute `docker compose up --build -d` e aces
 - `npm run test`: testes das regras principais (sem banco).
 - `npm run build`: verifica os tipos do frontend, cria os arquivos web e compila a API.
 
-## Regras da versão inicial
+## Como jogar na versão 2
 
-1. Qualquer participante cria sala, entra sem cadastro ou adiciona possibilidades (até 90 caracteres).
-2. Código único no padrão `MANGA-ABC123`. Até 10 salas ativas por padrão, com expiração após 48 horas sem atividade (`.env`).
-3. Há **no mínimo 8 possibilidades** para começar. Qualquer jogador pode colocar a sala no estado de preparação.
-4. A lista de jogadores da rodada é congelada no início da preparação. Quem entra depois aguarda a próxima.
-5. Com exatamente 8 frases, a cartela é montada automaticamente. Com mais, cada pessoa escolhe 8 diferentes e confirma `Estou pronto`.
-6. Qualquer participante da sala pode iniciar o bingo **somente quando todos os integrantes da rodada estiverem prontos**. O servidor valida isso em cada comando.
-7. A cartela é 3×3, com BINGO livre no centro. Cada pessoa marca e desmarca suas 8 casas. O servidor confia nos eventos narrados, mas exige 8 marcas para aceitar BINGO.
-8. O primeiro comando válido de vitória encerra a rodada para todos (transação PostgreSQL com bloqueio por sala).
-9. O usuário recupera a cartela após reconexão usando um token de sessão guardado no navegador. Se perdeu o navegador/armazenamento, não será possível provar que a sessão anterior era sua.
-10. Se alguém ficar desconectado **por pelo menos 60 segundos** e ainda não estiver pronto, qualquer jogador pode retirá-lo **apenas da rodada em preparação**. A pessoa permanece na sala e joga na próxima. Jogadores prontos não podem ser retirados por essa ação.
-11. Na tela de resultado, qualquer participante decide se a nova rodada mantém ou limpa as frases. A primeira decisão enviada define o estado para todos.
-12. No lobby, apenas o autor de uma possibilidade pode excluí-la; não é permitido excluir durante preparação e partida.
-13. Apelidos podem coincidir, pois as identidades utilizam IDs próprios. Não há limite fixo de jogadores por sala (os limites práticos dependem do servidor).
+1. Entre em uma sala pelo convite ou pelo código, como `MANGA-ABC123`. A sala expira após 48 horas de inatividade por padrão.
+2. No lobby, qualquer participante pode cadastrar ou importar frases de até 90 caracteres e excluir as que adicionou.
+3. O anfitrião escolhe a cartela de **8 possibilidades (3 × 3)** ou **14 possibilidades (5 × 3)**, ambas com centro livre. A opção inicial é 8. O tamanho vale para todos e pode mudar no lobby da rodada seguinte.
+4. O anfitrião prepara a partida quando a sala tem pelo menos a quantidade de frases exigida. Com a quantidade exata, as cartelas são montadas automaticamente. Se houver mais frases, cada participante escolhe a quantidade exigida. Quem chega durante a preparação ou a partida aguarda a rodada seguinte.
+5. Todos os integrantes da rodada confirmam **Estou pronto** antes de o anfitrião iniciar. Durante a preparação, qualquer participante pode retirar daquela rodada um jogador ainda não confirmado e desconectado pelo período de tolerância (60 segundos por padrão).
+6. Cada jogador marca ou desmarca sua cartela. O placar exibe apenas a contagem de cada participante, como `3/8`. Marque todas as possibilidades para anunciar BINGO. O primeiro BINGO válido encerra a rodada.
+7. Qualquer participante pode abrir a rodada seguinte e escolher se mantém ou limpa as frases. A primeira escolha vale para a sala.
+
+### Importar possibilidades
+
+Escolha um arquivo CSV UTF-8 de até 64 KiB, com uma frase por registro e uma coluna. O cabeçalho `frase` ou `possibilidade` é opcional. Use aspas duplas nas frases que contêm vírgula, ponto e vírgula ou quebra de linha, e dobre as aspas internas.
+
+```csv
+possibilidade
+Alguém vai pedir café
+"Vai chover, mas logo passa"
+```
+
+A importação informa quantas frases foram adicionadas e quantas duplicatas foram ignoradas. A comparação normaliza Unicode, maiúsculas e espaços. Se algum registro for inválido, corrija o erro informado e envie o arquivo novamente.
+
+### Continuar no computador ou no celular
+
+Na sessão já aberta, use **Usar meu perfil em outro dispositivo** para gerar um código pessoal. Abra o convite no segundo dispositivo, selecione **Recuperar meu perfil** e cole o código pessoal. Ele expira em cinco minutos e só pode ser usado uma vez. Cada dispositivo recebe sua própria credencial para o mesmo perfil e as alterações da cartela são sincronizadas em tempo real.
+
+Guarde o código de recuperação para uso pessoal durante a transferência. Sem acesso a nenhuma sessão autenticada ou código válido, o perfil antigo não pode ser recuperado pelo apelido.
 
 ## Arquitetura
 
 - **web/**: Vue 3, TypeScript, Vite, Socket.IO Client, CSS responsivo e manifesto PWA (instalável na tela inicial quando hospedado em HTTPS).
 - **server/**: Express, Socket.IO, regras de domínio testáveis e PostgreSQL (pg).
-- Persistência: uma linha JSONB por sala, incluindo participantes, rodadas, frases e cartelas. Cada alteração de partida ocorre numa transação `SELECT ... FOR UPDATE` para impedir condições de corrida. Nenhum token de sessão é enviado a terceiros; apenas um hash é armazenado no banco.
+- Persistência: uma linha JSONB por sala, incluindo participantes, rodadas, frases e cartelas. Cada alteração de partida ocorre numa transação `SELECT ... FOR UPDATE` para impedir condições de corrida. O banco guarda apenas os hashes dos segredos. Cada cliente recebe a própria cartela e as contagens públicas do placar. Salas antigas mantêm suas cartelas e interpretam o primeiro jogador como anfitrião e o tamanho ausente como 8, sem migração de esquema.
 - A comunicação com o servidor usa o próprio domínio: `/api` e `/socket.io`.
 
 ## Limitações conhecidas e próximos incrementos
