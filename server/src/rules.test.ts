@@ -8,6 +8,47 @@ function setup(): Room {
   return room;
 }
 
+for (const size of [8, 14] as const) {
+  test(`sorteio de ${size} frases respeita o anfitrião e exige confirmação individual`, () => {
+    const room = setup();
+    const host = room.players[0].id;
+    const guest = newPlayer('Beto', '🐸', makeToken());
+    room.players.push(guest);
+    delete room.cardMode;
+    assert.equal(publicRoom(room, guest.id, () => true).cardMode, 'manual');
+    assert.throws(() => applyAction(room, guest.id, 'round:mode', { mode: 'random' }), { status: 403 });
+    assert.throws(() => applyAction(room, host, 'round:mode', { mode: 'other' }), /inválido/);
+    applyAction(room, host, 'round:size', { size });
+    applyAction(room, host, 'round:mode', { mode: 'random' });
+    for (let i = 0; i < 12; i++) applyAction(room, host, 'possibility:add', { text: 'Extra ' + i });
+    applyAction(room, host, 'round:prepare');
+    assert.throws(() => applyAction(room, host, 'round:mode', { mode: 'manual' }), /antes/);
+    const ids = room.possibilities.map(p => p.id);
+    for (const player of room.players) {
+      const view = publicRoom(room, player.id, () => true);
+      assert.equal(view.cardMode, 'random');
+      assert.equal(view.myCard?.slots.length, size + 1);
+      assert.equal(view.myCard?.slots[size / 2], null);
+      const drawn = view.myCard!.slots.filter((id): id is string => id !== null);
+      assert.equal(new Set(drawn).size, size);
+      assert.ok(drawn.every(id => ids.includes(id)));
+      assert.throws(() => applyAction(room, player.id, 'card:choose', { ids: ids.slice(0, size) }), /sorteadas/);
+      assert.throws(() => applyAction(room, host, 'round:start'), /Todos/);
+      applyAction(room, player.id, 'player:ready');
+    }
+    applyAction(room, host, 'round:start');
+    room.cards[host].slots.forEach((id, index) => {
+      if (id) applyAction(room, host, 'card:mark', { index, marked: true });
+    });
+    applyAction(room, host, 'round:bingo');
+    applyAction(room, host, 'round:next', { keepPossibilities: true });
+    applyAction(room, host, 'round:mode', { mode: 'manual' });
+    applyAction(room, host, 'round:prepare');
+    assert.deepEqual(room.cards, {});
+    applyAction(room, guest.id, 'card:choose', { ids: ids.slice(0, size) });
+  });
+}
+
 test('precisa de 8 possibilidades para preparar', () => {
   const room = newRoom('Ana', '🐱', makeToken());
   assert.throws(() => applyAction(room, room.players[0].id, 'round:prepare'), /pelo menos 8/);
