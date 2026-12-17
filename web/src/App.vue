@@ -7,6 +7,7 @@ type Player = { id: string; name: string; avatar: string; ready: boolean; online
 type Possibility = {id: string; text: string; authorId: string; createdAt: number};
 type Card = {slots: (string|null)[]; marks: boolean[]};
 type RoomView = {
+  cardMode: 'manual' | 'random';
   code: string; fruit: string; phase: Phase; round: number; myId: string;
   players: Player[]; possibilities: Possibility[]; roundPlayers: string[];
   readyCount: number; allReady: boolean; winnerId: string | null; myCard: Card|null;
@@ -41,6 +42,7 @@ const inRound = computed(() => !!room.value?.roundPlayers.includes(room.value.my
 const card = computed(() => room.value?.myCard);
 const myReady = computed(() => !!me.value?.ready);
 const size = computed(() => room.value?.cardSize ?? 8);
+const randomCards = computed(() => room.value?.cardMode === 'random');
 const isHost = computed(() => !!room.value && room.value.hostId === room.value.myId);
 const markedCount = computed(() => me.value?.markedCount ?? 0);
 const isBingo = computed(() => markedCount.value === size.value);
@@ -278,7 +280,7 @@ onBeforeUnmount(() => { clearPairing(); if (timer) clearInterval(timer); window.
       </section>
 
       <template v-else>
-        <section class="room-heading"><div><span class="eyebrow">SALA {{room.fruit}}</span><h1>{{room.phase === 'lobby' ? 'A diversão começa aqui.' : room.phase === 'preparing' ? 'Monte a sua cartela!' : room.phase === 'playing' ? 'Olho nas possibilidades!' : 'Temos um BINGO!'}}</h1><p class="muted">{{room.phase === 'lobby' ? 'Reúnam as melhores previsões para esta rodada.' : room.phase === 'preparing' ? 'Escolha suas frases e confirme quando estiver pronto.' : room.phase === 'playing' ? 'Toque nos quadrados quando cada situação acontecer.' : 'A rodada terminou, mas a diversão pode continuar.'}}</p></div><div class="room-code"><span>Código da sala</span><strong>{{room.code}}</strong><button class="copy-button" @click="copyInvite">Copiar convite ↗</button></div></section>
+        <section class="room-heading"><div><span class="eyebrow">SALA {{room.fruit}}</span><h1>{{room.phase === 'lobby' ? 'A diversão começa aqui.' : room.phase === 'preparing' ? (randomCards ? 'Cartelas sorteadas!' : 'Monte a sua cartela!') : room.phase === 'playing' ? 'Olho nas possibilidades!' : 'Temos um BINGO!'}}</h1><p class="muted">{{room.phase === 'lobby' ? 'Reúnam as melhores previsões para esta rodada.' : room.phase === 'preparing' ? (randomCards ? 'Confira sua cartela e confirme quando estiver pronto.' : 'Escolha suas frases e confirme quando estiver pronto.') : room.phase === 'playing' ? 'Toque nos quadrados quando cada situação acontecer.' : 'A rodada terminou, mas a diversão pode continuar.'}}</p></div><div class="room-code"><span>Código da sala</span><strong>{{room.code}}</strong><button class="copy-button" @click="copyInvite">Copiar convite ↗</button></div></section>
         <details class="surface session-controls pairing-panel" @toggle="!($event.target as HTMLDetailsElement).open && clearPairing()">
           <summary>Usar meu perfil em outro dispositivo</summary>
           <p class="muted">Abra o convite no outro dispositivo e use a opção Recuperar meu perfil. O código abaixo é pessoal, expira em 5 minutos e só pode ser usado uma vez.</p>
@@ -300,6 +302,18 @@ onBeforeUnmount(() => { clearPairing(); if (timer) clearInterval(timer); window.
               </details>
               <div v-if="!room.possibilities.length" class="empty-state"><span class="empty-illustration">✿</span><h3>Uma página em branco!</h3><p>Adicione a primeira possibilidade para começar.</p></div>
               <div v-else class="possibilities-list"><div v-for="(p,index) in room.possibilities" :key="p.id" class="possibility-line"><span class="item-index">{{String(index+1).padStart(2,'0')}}</span><span class="possibility-text">{{p.text}}</span><span class="byline">{{playerById(p.authorId)?.name}}</span><button v-if="p.authorId === room.myId" class="delete-btn" :disabled="pending" :aria-label="`Excluir ${p.text}`" @click="action('possibility:delete',{id:p.id})">×</button></div></div>
+              <fieldset v-if="isHost" class="card-mode" :disabled="pending">
+                <legend class="field-label">Como montar as cartelas?</legend>
+                <label class="select-option" :class="{chosen: !randomCards}">
+                  <input type="radio" name="mode" :checked="!randomCards" @change="action('round:mode', {mode: 'manual'})" />
+                  Cada jogador escolhe
+                </label>
+                <label class="select-option" :class="{chosen: randomCards}">
+                  <input type="radio" name="mode" :checked="randomCards" @change="action('round:mode', {mode: 'random'})" />
+                  Sortear para todos
+                </label>
+              </fieldset>
+              <p v-else class="muted">{{randomCards ? 'As cartelas serão sorteadas para todos.' : 'Cada jogador escolhe suas frases quando há opções extras.'}}</p>
               <label v-if="isHost" class="field-label" for="card-size">Tamanho da cartela</label>
               <select v-if="isHost" id="card-size" class="text-input" :value="size" :disabled="pending"
                 @change="changeSize">
@@ -313,7 +327,7 @@ onBeforeUnmount(() => { clearPairing(); if (timer) clearInterval(timer); window.
             </section>
 
             <section v-else-if="room.phase === 'preparing'" class="surface panel">
-              <div class="section-heading"><div class="section-icon purple">▦</div><div><h2>Sua cartela</h2><p class="muted">{{inRound ? (card ? 'Sua seleção está salva. Agora confirme que está pronto.' : `Selecione ${size} possibilidades diferentes para jogar.`) : 'A rodada já está sendo preparada. Você poderá jogar na próxima.'}}</p></div><span class="pill">{{room.readyCount}}/{{room.roundPlayers.length}} prontos</span></div>
+              <div class="section-heading"><div class="section-icon purple">▦</div><div><h2>Sua cartela</h2><p class="muted">{{inRound ? (card ? (randomCards ? 'O sorteio foi feito para todos os jogadores.' : 'Sua seleção está salva.') : `Selecione ${size} possibilidades diferentes para jogar.`) : 'A rodada já está sendo preparada. Você poderá jogar na próxima.'}}</p></div><span class="pill">{{room.readyCount}}/{{room.roundPlayers.length}} prontos</span></div>
               <template v-if="inRound">
                 <div v-if="!card" class="select-list"><label v-for="p in room.possibilities" :key="p.id" class="select-option" :class="{chosen:selectedIds.includes(p.id)}"><input type="checkbox" :checked="selectedIds.includes(p.id)" :disabled="pending || (!selectedIds.includes(p.id) && selectedIds.length>=size)" @change="choose(p.id)"/><span>{{p.text}}</span></label></div>
                 <div v-if="!card" class="panel-footer"><strong>{{selectedIds.length}}/{{size}} selecionadas</strong><button class="btn btn-secondary" :disabled="pending || selectedIds.length!==size" @click="action('card:choose',{ids:selectedIds})">Salvar cartela</button></div>
