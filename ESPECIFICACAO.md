@@ -11,7 +11,7 @@
 - No lobby, qualquer participante pode adicionar frases ou importar um CSV. Apenas o autor pode excluir suas frases.
 - Somente o criador escolhe o tamanho da cartela, prepara e inicia a partida. O servidor confere a identidade autenticada em cada ação. O tamanho é compartilhado, fica fixo durante a rodada e pode ser alterado no lobby seguinte.
 - A cartela padrão tem 8 possibilidades (3 linhas × 3 colunas). A opção maior tem 14 (5 linhas × 3 colunas). O centro é livre nos dois formatos.
-- Para preparar, a sala precisa ter ao menos o total de frases exigido pela cartela. Com a quantidade exata, o servidor monta as cartelas automaticamente. Com mais frases, cada jogador escolhe exatamente o total exigido, sem repetição.
+- Para preparar, a sala precisa ter ao menos o total de frases exigido pela cartela. Com a quantidade exata, o servidor monta as cartelas automaticamente. Com mais frases, cada jogador escolhe exatamente o total exigido no modo manual (padrão para salas novas e antigas). No modo sorteado, o servidor sorteia as frases independentemente para cada jogador, sem repetição dentro da cartela, e bloqueia a escolha manual. Somente o anfitrião altera o modo no lobby. A confirmação individual vale nos dois modos.
 - A preparação congela a lista da rodada. Participantes que entram depois aguardam a próxima. A partida só começa quando todos da rodada têm cartela e confirmam que estão prontos.
 - Durante a preparação, outra pessoa pode retirar daquela rodada um participante ainda não confirmado e offline pelo tempo de tolerância (60 segundos por padrão).
 - A cartela é embaralhada por jogador. Para validar BINGO, o servidor exige que todas as possibilidades estejam preenchidas e marcadas. O primeiro BINGO válido encerra a rodada.

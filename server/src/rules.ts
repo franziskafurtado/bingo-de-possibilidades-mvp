@@ -11,11 +11,12 @@ export type Card = { slots: (string | null)[]; marks: boolean[] };
 export type CardSize = 8 | 14;
 export type Room = {
   id: string; code: string; fruit: string; phase: Phase; round: number;
-  hostId?: string; cardSize?: CardSize; revision?: number;
+  hostId?: string; cardSize?: CardSize; cardMode?: 'manual' | 'random'; revision?: number;
   players: Player[]; possibilities: Possibility[]; roundPlayers: string[];
   cards: Record<string, Card>; winnerId: string | null; finishedAt: number | null;
 };
 export type RoomAction =
+  | 'round:mode'
   | 'possibility:import' | 'round:size' | 'possibility:add' | 'possibility:delete' | 'round:prepare' | 'card:choose'
   | 'player:ready' | 'round:start' | 'card:mark' | 'round:bingo'
   | 'round:next' | 'round:removeInactive';
@@ -54,7 +55,7 @@ export function newRoom(name: unknown, avatar: unknown, token: string): Room {
   const { fruit, code } = makeCode();
   const host = newPlayer(name, avatar, token);
   return {
-    hostId: host.id, cardSize: 8,
+    hostId: host.id, cardSize: 8, cardMode: 'manual',
     id: randomUUID(), code, fruit, phase: 'lobby', round: 0,
     players: [host], possibilities: [],
     roundPlayers: [], cards: {}, winnerId: null, finishedAt: null
@@ -125,7 +126,8 @@ const makeCard = (ids: string[], size: CardSize): Card => {
   const slots: (string | null)[] = Array(size + 1).fill(null);
   const marks = Array(size + 1).fill(false);
   const positions = slotPositions(size);
-  for (const [index, id] of shuffle(ids).entries()) slots[positions[index]] = id;
+  const drawn = shuffle(ids).slice(0, size);
+  for (const [index, id] of drawn.entries()) slots[positions[index]] = id;
   marks[size / 2] = true;
   return { slots, marks };
 };
@@ -167,6 +169,13 @@ export function applyAction(room: Room, actorId: string, action: RoomAction, dat
       room.possibilities.unshift(...newPossibilities.reverse());
       return { imported: newPossibilities.length, duplicates: entries.length - newPossibilities.length };
     }
+    case 'round:mode': {
+      requireHost(room, actorId);
+      lobby();
+      requireThat(data?.mode === 'manual' || data?.mode === 'random', 'Modo de cartela inválido.');
+      room.cardMode = data.mode;
+      break;
+    }
     case 'round:size': {
       requireHost(room, actorId);
       lobby();
@@ -193,7 +202,7 @@ export function applyAction(room: Room, actorId: string, action: RoomAction, dat
       room.winnerId = null;
       room.finishedAt = null;
       for (const player of room.players) player.ready = false;
-      if (room.possibilities.length === size) {
+      if (room.cardMode === 'random' || room.possibilities.length === size) {
         const ids = room.possibilities.map(p => p.id);
         for (const id of room.roundPlayers) room.cards[id] = makeCard(ids, size);
       }
@@ -201,6 +210,7 @@ export function applyAction(room: Room, actorId: string, action: RoomAction, dat
     }
     case 'card:choose': {
       preparing();
+      requireThat(room.cardMode !== 'random', 'As cartelas desta rodada são sorteadas.');
       requireThat(participating, 'Você entrou após o início da preparação. Aguarde a próxima rodada.');
       requireThat(!actor.ready, 'Você já confirmou sua cartela.');
       const ids: unknown = data?.ids;
@@ -273,13 +283,19 @@ export function applyAction(room: Room, actorId: string, action: RoomAction, dat
 }
 export function publicRoom(room: Room, actorId: string, isOnline: (id: string) => boolean) {
   const selfCard = room.cards[actorId] ?? null;
+  const players = room.players.map(({ id, name, avatar, ready, lastSeen }) => ({
+    id, name, avatar, ready, online: isOnline(id), lastSeen, inRound: room.roundPlayers.includes(id),
+    markedCount: room.cards[id]?.slots.filter((slot, index) => slot !== null && room.cards[id].marks[index]).length ?? 0
+  }));
+  players.sort((a, b) =>
+    Number(b.inRound) - Number(a.inRound) ||
+    Number(b.online) - Number(a.online) ||
+    b.markedCount - a.markedCount
+  );
   return {
-    hostId: hostId(room), cardSize: cardSize(room), revision: room.revision ?? 0,
+    hostId: hostId(room), cardSize: cardSize(room), cardMode: room.cardMode ?? 'manual', revision: room.revision ?? 0,
     code: room.code, fruit: room.fruit, phase: room.phase, round: room.round,
-    players: room.players.map(({ id, name, avatar, ready, lastSeen }) => ({
-      id, name, avatar, ready, online: isOnline(id), lastSeen, inRound: room.roundPlayers.includes(id),
-      markedCount: room.cards[id]?.slots.filter((slot, index) => slot !== null && room.cards[id].marks[index]).length ?? 0
-    })),
+    players,
     possibilities: room.possibilities,
     roundPlayers: room.roundPlayers,
     readyCount: room.roundPlayers.filter(id => room.players.some(p => p.id === id && p.ready)).length,

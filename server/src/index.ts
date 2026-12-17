@@ -161,7 +161,7 @@ io.on('connection', socket => {
       const code = socket.data.roomCode as string | undefined;
       const playerId = socket.data.playerId as string | undefined;
       if (!code || !playerId) throw new GameError('Conecte-se à sala para continuar.');
-      const actions: RoomAction[] = ['possibility:import','round:size','possibility:add','possibility:delete','round:prepare','card:choose','player:ready','round:start','card:mark','round:bingo','round:next','round:removeInactive'];
+      const actions: RoomAction[] = ['possibility:import','round:size','round:mode','possibility:add','possibility:delete','round:prepare','card:choose','player:ready','round:start','card:mark','round:bingo','round:next','round:removeInactive'];
       if (!payload || !actions.includes(payload.action as RoomAction)) throw new GameError('Ação inválida.');
       const {room, result} = await mutate(code, room => {
         if (payload.round !== undefined && payload.round !== room.round) throw new GameError('A rodada mudou. Tente novamente.');
