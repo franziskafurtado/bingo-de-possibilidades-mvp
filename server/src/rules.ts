@@ -283,13 +283,19 @@ export function applyAction(room: Room, actorId: string, action: RoomAction, dat
 }
 export function publicRoom(room: Room, actorId: string, isOnline: (id: string) => boolean) {
   const selfCard = room.cards[actorId] ?? null;
+  const players = room.players.map(({ id, name, avatar, ready, lastSeen }) => ({
+    id, name, avatar, ready, online: isOnline(id), lastSeen, inRound: room.roundPlayers.includes(id),
+    markedCount: room.cards[id]?.slots.filter((slot, index) => slot !== null && room.cards[id].marks[index]).length ?? 0
+  }));
+  players.sort((a, b) =>
+    Number(b.inRound) - Number(a.inRound) ||
+    Number(b.online) - Number(a.online) ||
+    b.markedCount - a.markedCount
+  );
   return {
     hostId: hostId(room), cardSize: cardSize(room), cardMode: room.cardMode ?? 'manual', revision: room.revision ?? 0,
     code: room.code, fruit: room.fruit, phase: room.phase, round: room.round,
-    players: room.players.map(({ id, name, avatar, ready, lastSeen }) => ({
-      id, name, avatar, ready, online: isOnline(id), lastSeen, inRound: room.roundPlayers.includes(id),
-      markedCount: room.cards[id]?.slots.filter((slot, index) => slot !== null && room.cards[id].marks[index]).length ?? 0
-    })),
+    players,
     possibilities: room.possibilities,
     roundPlayers: room.roundPlayers,
     readyCount: room.roundPlayers.filter(id => room.players.some(p => p.id === id && p.ready)).length,

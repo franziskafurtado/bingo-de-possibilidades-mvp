@@ -49,6 +49,27 @@ for (const size of [8, 14] as const) {
   });
 }
 
+test('ranking prioriza jogadores online e atualiza a ordem ao marcar, desmarcar e reconectar', () => {
+  const room = setup();
+  const host = room.players[0].id;
+  const guest = newPlayer('Beto', '🐸', makeToken());
+  room.players.push(guest);
+  applyAction(room, host, 'round:prepare');
+  for (const p of room.players) applyAction(room, p.id, 'player:ready');
+  applyAction(room, host, 'round:start');
+  const late = newPlayer('Carla', '🐝', makeToken());
+  room.players.push(late);
+  const ranking = (offline?: string) =>
+    publicRoom(room, host, id => id !== offline).players.map(p => p.id);
+  applyAction(room, guest.id, 'card:mark', { index: 0, marked: true });
+  assert.deepEqual(ranking(), [guest.id, host, late.id]);
+  assert.deepEqual(ranking(guest.id), [host, guest.id, late.id]);
+  assert.deepEqual(ranking(), [guest.id, host, late.id]);
+  applyAction(room, guest.id, 'card:mark', { index: 0, marked: false });
+  assert.deepEqual(ranking(), [host, guest.id, late.id]);
+  assert.equal(room.players[0].id, host);
+});
+
 test('precisa de 8 possibilidades para preparar', () => {
   const room = newRoom('Ana', '🐱', makeToken());
   assert.throws(() => applyAction(room, room.players[0].id, 'round:prepare'), /pelo menos 8/);
